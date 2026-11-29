@@ -1,230 +1,137 @@
-# Smart File Backup System — Team D (BFF & Frontend)
+# Smart File Backup System - integrated project
 
-Enterprise management portal and Backend-for-Frontend (BFF) orchestrator for the Smart File Backup System.
+Four team modules wired together so the whole system runs on one Windows PC, from VS Code, with two commands.
 
----
-
-## 1. Project Overview & Team Ownership
-
-Team D is responsible for the **Frontend User Interface** and the **Backend-for-Frontend (BFF)** API layer:
-- **Frontend**: Responsive React 18 / Vite enterprise dashboard.
-- **BFF**: API orchestration, RBAC security, dashboard aggregation, idempotency management, and user administration.
-
-### Domain Boundaries
-- **Team A**: Backup Job Scheduler & Queue Metrics (System of record for jobs).
-- **Team B**: Deduplication Ratios & Merkle Tree Integrity (System of record for hashes).
-- **Team C**: Metadata, File Versions, Backup Metadata & Restores (Authoritative System of Record).
-- **Team D**: Frontend UI, BFF orchestration, authentication, role authorization, reporting presentation.
-
----
-
-## 2. Architecture Diagram
+| Team | Folder | Tech | Port | Role |
+|---|---|---|---|---|
+| A (OS) | `team-a-scheduler` | Java 21 / Spring Boot | 8081 | Job queue, scheduling policies, file locks, deadlock detection |
+| B (DSA) | `team-b-deduplication-integrity` | Python / FastAPI | 8000 | Chunking, dedup, AVL/RB-tree index, Merkle-tree integrity |
+| C (DBMS) | `team-c-database` | Node / Express + **MySQL** | 3000 | Users, files, versions, backups, restores, audit (system of record) |
+| D (Frontend + BFF) | `team-d-bff` (+ `frontend/`) | Node / Express + React | **4000** | The only thing the browser talks to |
+| Shared | `tools/minio` | MinIO (downloaded by setup) | 9000 / 9001 | Object storage for original, backup, restored and chunk files |
 
 ```
-+-------------------------------------------------------------------------+
-|                      React 18 Frontend Application                      |
-+-------------------------------------------------------------------------+
-                                    |
-                                    v (HTTP REST / JSON Envelopes)
-+-------------------------------------------------------------------------+
-|                           Team D BFF Layer                              |
-|   Routes -> Controllers -> Services -> Team Clients (Adapter Pattern)   |
-+-------------------------------------------------------------------------+
-               |                          |                          |
-               v                          v                          v
-+-----------------------------+ +-------------------+ +-------------------+
-|    Team A (Scheduler API)   | | Team B (Dedup API)| | Team C (Record DB)|
-+-----------------------------+ +-------------------+ +-------------------+
+Browser -> Team D (4000) -> Team C (3000) -> MySQL
+                                |-> Team A (8081)   schedule job + file lock
+                                |-> MinIO (9000)    copy + SHA-256 verify the backup object
+                                '-> Team B (8000) -> MinIO   chunk, dedup, Merkle root
 ```
 
----
+## 1. Prerequisites (Windows)
 
-## 3. Quick Start & Execution Commands
+You already have Node.js and MySQL. You also need three more things, because Team A is Java and Team B is Python:
 
-### Prerequisites
-- Node.js `v18+` (Tested on `v24.14.1`)
-- npm `v9+`
+Open **PowerShell** and run (skip any you already have):
 
-### Installation
-```bash
-# Install backend dependencies
-npm install
-
-# Install frontend dependencies
-cd frontend && npm install && cd ..
+```powershell
+winget install EclipseAdoptium.Temurin.21.JDK
+winget install Apache.Maven
+winget install Python.Python.3.12
 ```
 
-### IMPORTANT: always run `npm run safe-start`, not `npm start`, after pulling new changes or extracting a new zip - otherwise your browser will load an old, stale version of the app even if the source code has been fixed.
+Then **close and reopen VS Code** so the new programs are found. Check in the VS Code terminal:
 
-Running `npm start` without first running `npm run build` serves an outdated frontend, causing already-fixed bugs to appear to still exist.
-
-```bash
-npm run safe-start
+```powershell
+node -v        # 18 or newer
+java -version  # must say 21 (Team A refuses to build on other versions)
+mvn -v
+python --version   # 3.10 or newer
 ```
 
-### Running the Project
+Make sure the **MySQL service is running** and you know the `root` (or other admin) password. Internet is needed during setup only.
 
-#### Option A: Unified Server (Backend + Built Frontend)
-```bash
-# Build frontend assets
-cd frontend && npm run build && cd ..
+## 2. First-time setup (once)
 
-# Start BFF backend server
+1. In VS Code: **File > Open Folder...** and choose this `smart-file-backup-system` folder.
+2. Open a terminal: **Terminal > New Terminal**.
+3. Run:
+
+```powershell
+npm run setup
+```
+
+It asks for your MySQL host / port / user / password (press Enter for `127.0.0.1`, `3306`, `root`), then automatically:
+installs the Node packages, creates the `smart_file_backup_system` database with all tables and demo users,
+generates random secrets and the `.env` files, builds the React frontend, creates Team B's Python virtual environment,
+downloads MinIO, and builds Team A's jar. This takes a few minutes the first time.
+
+If it ends with a list of "things that still need attention", install what it names, reopen VS Code and run `npm run setup` again (it is safe to repeat).
+
+## 3. Run the system
+
+```powershell
 npm start
 ```
-- **React Portal**: `http://localhost:4000/`
-- **Interactive Test Console**: `http://localhost:4000/test.html`
-- **Health Check**: `http://localhost:4000/health`
 
-#### Option B: Development Mode (Hot Reloading)
-```bash
-# Terminal 1: Run BFF Server
-npm start
+Wait for the green **ALL SERVICES RUNNING** banner (about 30-60 s), then open **http://localhost:4000**.
+Press **Ctrl+C** in the terminal to stop everything. If a terminal was closed abruptly and ports stay busy, run `npm run stop`.
 
-# Terminal 2: Run Vite Dev Server
-cd frontend
-npm run dev
-```
-- **Vite Dev Portal**: `http://localhost:3000/` (proxies `/api` to `http://localhost:4000`)
+**Demo logins** (password for all: `Password@123`)
 
----
+| Username | Role | Can do |
+|---|---|---|
+| `employee1`, `employee2` | Employee | Upload, back up and restore their own files |
+| `admin1` | IT Admin | Everything, all users' files, user management, audit, reports |
+| `auditor1` | Auditor | Read-only: files, backups, restores, audit, reports |
 
-## 4. Automated Testing
+## 4. Prove it works end to end
 
-Run the automated backend test suite (64 test cases covering auth, RBAC, files, backups, restores, reports, audit, user management, storage adapters, error handling, SSE stream, and multipart upload):
+With the system running, in a second terminal:
 
-```bash
-npm test
+```powershell
+npm run check
 ```
 
-Output:
+It logs in, uploads a real file, creates a backup (Team C + Team A job/lock), waits for the Team B manifest and Merkle verification,
+restores it, downloads it and compares SHA-256 and size with the original. It also checks duplicate-submission idempotency and role restrictions. Every line should say PASS.
+
+Manual demo in the browser: log in as `employee1` -> **Files** -> upload a file -> **Backup** -> watch **Backups/Dashboard** (queue, dedup ratio, integrity)
+-> **Restore** -> pick the file/version -> **Download File**. Log in as `auditor1` to show the read-only audit log and reports.
+MinIO console: http://localhost:9001 (user and password are in `config.local.json`).
+
+## 5. What was fixed while integrating
+
+* **Missing database.** The archive had only incremental migrations and no base schema (Team C's own README says so). `database/schema.sql` rebuilds all 11 tables from the SQL that `server.js` really executes, with the 003-006 migration columns already merged in, plus roles, retention policies, a storage location and demo users.
+* **Team D's frontend was inside Team B's folder**, and Team B's folder also contained a stale duplicate of the Team D backend (`src/`, `test/`, `docs/`, etc.). The frontend now lives in `team-d-bff/frontend`; the stale copy was removed.
+* **Restore never finished in live mode.** Team D created the restore at Team C (status `PENDING`) but never called Team C's commit step and had no download route. The BFF now commits the restore, maps Team C's `commit_status` to the `state` the UI reads, offers `GET /api/v1/ui/restores/:id/download` (ownership-checked proxy to Team C), and the Restore page downloads through it. Retry now re-runs the commit.
+* **Docker and cloud assumptions removed from the default path.** Everything points at `127.0.0.1` and a local MinIO instead of Docker Desktop / Backblaze B2 / hard-coded LAN IPs. The compose file is kept (folder name fixed) as an optional alternative but is not what the instructions use.
+* **Credentials.** The Team C `.env` in the zip contained a MySQL password and Backblaze B2 keys. They are **not** copied into this project; setup generates fresh secrets. Because they were in a shared zip, rotate the MySQL password and revoke/recreate that B2 key.
+* Removed junk: old `server_*.js` copies, scratch SQL file, `t10000.bin`, `__pycache__`, `.pytest_cache`.
+
+The contracts between the services (Team C to A: lock + job; Team C to B: storage-backed `dedup/compute`; Team D to all three) already matched, so no changes were needed there.
+
+## 6. Notes and limitations
+
+* **Not run on a live stack by me.** My environment had no MySQL, MinIO, Maven or pip access, so I could check syntax, Team C's 12 mock tests (all pass) and the contracts by reading the code, but I could not boot all five services together. `npm run check` is the real proof; if any line fails, paste its output to me and I will fix it.
+* Team A keeps its jobs in memory (H2) and Team C keeps them in MySQL. If you wipe the database, restart everything together, otherwise Team A can answer `409 DUPLICATE_JOB` for reused ids.
+* Team C uses a single MySQL connection (noted in the team's CHANGES.md). Fine for a demo; move to a connection pool before real load testing.
+* Each team's own test suites are untouched: `team-c-database` -> `npm test`, `team-d-bff` -> `npm test`, `team-b-deduplication-integrity` -> `.venv\Scripts\python -m pip install -r requirements-dev.txt` then `python -m pytest -q`, `team-a-scheduler` -> `mvn verify`.
+* The guide's KPI evidence (benchmarks, load tests, OpenAPI contracts) is each team's own deliverable; Team A has `openapi.yaml`, Team C `openapi.json` and Team B `benchmarks/`.
+
+## 7. Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `Could not connect to MySQL` | Start the MySQL service (`services.msc`), check user/password, run `npm run setup` again |
+| `Java ... needs JDK 21 exactly` | Install Temurin 21, make sure `java -version` says 21 (set `JAVA_HOME`), reopen VS Code |
+| `Port 8081 / 3000 / 4000 ... in use` | `npm run stop`, or close the program using that port |
+| Team C never becomes ready | MySQL not running or wrong password in `team-c-database/.env`; MinIO failed to start (see `[MINIO]` lines) |
+| Backup stuck at `team_b_manifest_status: FAILED` | Read `team_b_manifest_error` in the backup details; check the `[B]` log lines |
+| Login says invalid credentials | Re-run `npm run setup` (re-seeds the demo users if missing); password is `Password@123` |
+| Want to start from scratch | Drop the `smart_file_backup_system` database in MySQL, delete `config.local.json` and `tools/minio/data`, run `npm run setup` |
+
+## 8. Folder layout
+
 ```
-✔ AUTH: 1. valid login
-...
-✔ STORAGE: 1. Mock storage upload, get, exists, metadata and delete
-✔ STORAGE: 2. Storage client adapter selection based on mode
-✔ STORAGE: 3. Minio storage adapter unit error handling when unreachable
-✔ UPLOAD: 9. Presigned download URL generation for Team B / clients
-ℹ tests 64
-ℹ pass 64 / fail 0
+smart-file-backup-system/
+  package.json            npm run setup | start | check | stop
+  config.local.json       generated: DB login, MinIO login, shared secrets (never commit)
+  database/schema.sql     full MySQL schema + demo data
+  scripts/                setup.js, start-all.js, e2e-check.js, stop.js
+  tools/minio/            MinIO binary + object data (created by setup)
+  team-a-scheduler/       Java scheduler
+  team-b-deduplication-integrity/   Python dedup + integrity
+  team-c-database/        Node metadata API (+ migrations, OpenAPI)
+  team-d-bff/             Node BFF; frontend/ = React app (built into frontend/dist)
+  docker-compose.yml      optional alternative, not used by the steps above
 ```
-
----
-
-## 5. Environment Configuration
-
-Configured via `.env` (see `.env.example` for full reference):
-
-```env
-PORT=4000
-API_VERSION=v1
-
-JWT_SECRET=dev-secret-key-change-in-production-123456
-CORS_ALLOWED_ORIGINS=http://localhost:4000,http://localhost:3000
-
-TEAM_A_MODE=mock
-TEAM_B_MODE=mock
-TEAM_C_MODE=mock
-
-TEAM_A_BASE_URL=http://localhost:5001
-TEAM_B_BASE_URL=http://localhost:5002
-TEAM_C_BASE_URL=http://localhost:5003
-
-STORAGE_MODE=mock
-STORAGE_ENDPOINT=http://localhost:9000
-STORAGE_REGION=us-east-1
-STORAGE_ACCESS_KEY=minioadmin
-STORAGE_SECRET_KEY=minioadmin
-STORAGE_BUCKET=backup-files
-STORAGE_USE_SSL=false
-STORAGE_MAX_SIZE_BYTES=104857600
-```
-
-### Switching to Real Upstream APIs
-
-To connect Team D BFF to live microservices deployed by Team A, Team B, or Team C:
-1. Update `.env` to set `TEAM_X_MODE=real` for each reachable service (e.g. `TEAM_A_MODE=real`).
-2. Provide the corresponding base URL in `.env` (e.g. `TEAM_A_BASE_URL=http://10.0.0.5:5001`).
-3. Restart the BFF server (`npm start`).
-
-No code changes are needed. If an upstream service is unready or unreachable, keeping `TEAM_X_MODE=mock` will seamlessly fall back to local in-memory simulation without affecting presentation or demo availability.
-
----
-
-## 6. Default Credentials
-
-| Username | Password | Role | Permitted Access Scope |
-|---|---|---|---|
-| `employee1` | `employee123` | Employee | Dashboard, Own Files, Backups, Restores, Settings |
-| `admin1` | `admin123` | IT Admin | Full System Access, All Files, User Management, Audit |
-| `auditor1` | `auditor123` | Auditor | Read-only Dashboard, Reports, Audit Logs, Settings |
-
----
-
-## 7. Role Permission Matrix
-
-| Endpoint / Feature | Verb | Employee | IT Admin | Auditor |
-|---|---|:---:|:---:|:---:|
-| `/session` (Login/Logout) | POST/DELETE | Allowed | Allowed | Allowed |
-| `/session/change-password` | POST | Allowed | Allowed | Allowed |
-| `/dashboard` | GET | Allowed | Allowed | Allowed |
-| `/files` | GET | Own Files | All Files | All Files |
-| `/files/:id/versions` | GET | Own File | All Files | All Files |
-| `/backups` | GET | Own Backups | All Backups | All Backups |
-| `/backups` (Start Backup) | POST | Allowed | Allowed | **Forbidden** |
-| `/restores` | GET | Own Restores | All Restores | All Restores |
-| `/files/:id/versions/:vid/restore` | POST | Own File | Allowed | **Forbidden** |
-| `/reports/*` | GET | Allowed | Allowed | Allowed |
-| `/audit` | GET | **Forbidden** | Allowed | Allowed |
-| `/users/*` | GET/POST/PATCH | **Forbidden** | Allowed | **Forbidden** |
-
----
-
-## 8. Manual Demonstration Guide
-
-### Demo 1: Employee Backup & Restore Workflow
-1. Navigate to `http://localhost:4000` and sign in as `employee1` / `employee123`.
-2. Inspect the **Dashboard** KPIs and recent activity.
-3. Click **Files**, locate `budget.xlsx`, and click **Backup** (generates unique `Idempotency-Key`).
-4. Click **Versions** for `budget.xlsx` and click **Restore** on version `v3`.
-5. Confirm the modal prompt ("This will restore the selected file version...").
-6. Verify redirection to **Restore Operations** showing state `PENDING` / `COMPLETED`.
-7. Click **Logout**.
-
-### Demo 2: IT Admin User Creation
-1. Sign in as `admin1` / `admin123`.
-2. Navigate to **User Management** (`/users`).
-3. Click **Add User**, enter Name `Rohan Gupta`, Username `employee2`, Role `Employee`, Password `temp123`.
-4. Click **Create User** and verify success toast.
-5. Click **Logout**.
-
-### Demo 3: Login with Newly Created User
-1. Sign in as `employee2` / `temp123`.
-2. Verify access to Employee dashboard and empty file scope.
-3. Click **Logout**.
-
-### Demo 4: Account Disabling & Security Check
-1. Sign in as `admin1` / `admin123`.
-2. Navigate to **User Management**, locate `employee2`, and click **Disable**.
-3. Sign out and attempt to log in as `employee2` / `temp123`.
-4. Verify login rejection: *"Your user account has been disabled by an IT Administrator."*
-
-### Demo 5: Auditor Read-Only Inspection & Forbidden Action Attempt
-1. Sign in as `auditor1` / `auditor123`.
-2. Access **Reports** and **Audit Log** pages.
-3. Attempt to trigger a backup or navigate to `/users`.
-4. Verify HTTP `403 Forbidden` response and security boundary enforcement.
-
----
-
-## 9. Documentation References
-
-- [`docs/ARCHITECTURE.md`](file:///d:/team-d-bff/docs/ARCHITECTURE.md)
-- [`docs/API_CONTRACT.md`](file:///d:/team-d-bff/docs/API_CONTRACT.md)
-
----
-
-## 10. Known Limitations & Upstream Preparation
-
-- **Upstream Real Mode**: When Team A, B, and C deploy real microservices, update `.env` URLs. No frontend changes required.
-- **Session Tokens**: Mock tokens format `mock-token-u_XXX-TIMESTAMP`. Real auth mode connects directly to Team C JWT verification adapter.

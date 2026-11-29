@@ -1,0 +1,12 @@
+FROM node:22-alpine
+
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY server.js openapi.json ./
+COPY scripts ./scripts
+COPY migrations ./migrations
+
+ENV NODE_ENV=production
+EXPOSE 3000
+CMD ["node", "server.js"]

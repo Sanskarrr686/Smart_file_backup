@@ -1,0 +1,10 @@
+{
+  "bucket": "backup-files",
+  "key": "files/2026/11/21/f_1357dae4/fileA.txt",
+  "contentType": "text/plain",
+  "metadata": {},
+  "size": 9,
+  "checksum": "49114a9a2b7d46ec27be62ae3eade12f78d46cf5a99c52cd4f80381d723eed6e",
+  "etag": "\"4f4e99c2da696a47de3b455758bff316\"",
+  "uploadedAt": "2026-11-21T09:25:34.051Z"
+}
