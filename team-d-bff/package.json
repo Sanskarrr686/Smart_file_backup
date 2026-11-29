@@ -1,0 +1,23 @@
+{
+  "name": "team-d-bff",
+  "version": "1.0.0",
+  "description": "Team D Backend-for-Frontend - Smart File Backup System",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "safe-start": "cd frontend && npm install && npm run build && cd .. && npm install && npm start",
+    "dev": "node src/server.js",
+    "test": "node --require ./test/setup.js --test test/api.test.js test/integration.test.js test/phase2.test.js test/searchService.test.js test/storage.test.js test/upload.test.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.5",
+    "dotenv": "^18.0.4",
+    "express": "^4.19.2",
+    "express-rate-limit": "^8.7.1",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "minio": "^8.0.7",
+    "multer": "^2.4.0"
+  }
+}

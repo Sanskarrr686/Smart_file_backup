@@ -1,2 +1,19 @@
 node_modules/
+.venv/
+__pycache__/
+target/
+dist/
 .env
+config.local.json
+tools/minio/minio
+tools/minio/minio.exe
+tools/minio/data/
+*.pyc
+# IDE and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
